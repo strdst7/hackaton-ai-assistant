@@ -1,13 +1,24 @@
-import { streamText, createTextStreamResponse, convertToCoreMessages } from "ai";
+import { streamText, createTextStreamResponse, convertToModelMessages } from "ai";
 import { createProvider, withFallback } from "@/lib/ai/providers";
 import { buildSystemPrompt } from "@/lib/ai/prompts";
 import { createRateLimiter } from "@/lib/rate-limiter";
 import { createLogger } from "@/lib/logging";
 import { detectIntent } from "@/lib/ai/intent-detector";
-import type { CoreMessage } from "ai";
+import type { ModelMessage } from "ai";
 import type { PromptIntent } from "@/lib/ai/intent-detector";
 
 export const maxDuration = 10;
+
+function messageText(message: unknown): string {
+  if (typeof (message as { content?: unknown })?.content === "string") {
+    return (message as { content: string }).content;
+  }
+  const parts = (message as { parts?: Array<{ type?: string; text?: string }> })?.parts ?? [];
+  return parts
+    .filter((p) => p.type === "text" && typeof p.text === "string")
+    .map((p) => p.text as string)
+    .join(" ");
+}
 
 const rateLimiter = createRateLimiter();
 const DEFAULT_MAX_TOKENS = 2048;
@@ -31,7 +42,7 @@ export async function POST(req: Request) {
 
     const lastMessage = messages[messages.length - 1];
     if (lastMessage?.role === "user") {
-      const content = lastMessage.content || "";
+      const content = messageText(lastMessage);
       if (content.length > 4000) {
         return new Response(JSON.stringify({ error: "Message exceeds 4000 characters" }), {
           status: 400,
@@ -41,7 +52,7 @@ export async function POST(req: Request) {
     }
 
     const estimatedTokens = messages.reduce(
-      (sum: number, m: any) => sum + Math.ceil((m.content || "").length / 4),
+      (sum: number, m: any) => sum + Math.ceil(messageText(m).length / 4),
       0
     );
 
@@ -62,7 +73,7 @@ export async function POST(req: Request) {
 
     // Detect intent from the last user message
     const intent: PromptIntent = detectIntent(
-      lastMessage?.content || "",
+      lastMessage ? messageText(lastMessage) : "",
       selectedIdea
     );
 
@@ -80,7 +91,7 @@ export async function POST(req: Request) {
       return streamText({
         model: provider.chatModel as any,
         system: buildSystemPrompt(systemPromptType, selectedIdea ?? undefined),
-        messages: convertToCoreMessages(messages) as CoreMessage[],
+        messages: await convertToModelMessages(messages) as ModelMessage[],
         maxOutputTokens,
         temperature,
         onFinish: async ({ usage, finishReason }: any) => {
@@ -101,7 +112,7 @@ export async function POST(req: Request) {
     });
 
     const response = createTextStreamResponse({
-      textStream: result.textStream as unknown as ReadableStream<string>,
+      stream: result.textStream as unknown as ReadableStream<string>,
       headers: {
         "X-Intent": intent,
       },

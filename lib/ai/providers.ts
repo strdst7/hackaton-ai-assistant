@@ -18,13 +18,11 @@ export function createProvider(): ProviderResult {
   const groqProvider = createOpenAI({
     apiKey: groqApiKey,
     baseURL: "https://api.groq.com/openai/v1",
-    compatibility: "strict",
   });
 
   const openRouterProvider = createOpenAI({
     apiKey: openRouterApiKey,
     baseURL: "https://openrouter.ai/api/v1",
-    compatibility: "strict",
     headers: {
       "HTTP-Referer": "https://hackathon-ai-assistant.vercel.app",
       "X-Title": "Hackathon AI Assistant",
@@ -34,12 +32,12 @@ export function createProvider(): ProviderResult {
   if (groqApiKey) {
     return {
       provider: {
-        chatModel: groqProvider("llama-3.3-70b-versatile"),
+        chatModel: groqProvider.chat("llama-3.3-70b-versatile"),
         name: "groq",
       },
       fallbacks: openRouterApiKey
         ? [{
-            chatModel: openRouterProvider("meta-llama/llama-3.3-70b-instruct:free"),
+            chatModel: openRouterProvider.chat("meta-llama/llama-3.3-70b-instruct:free"),
             name: "openrouter",
           }]
         : [],
@@ -50,7 +48,7 @@ export function createProvider(): ProviderResult {
   if (openRouterApiKey) {
     return {
       provider: {
-        chatModel: openRouterProvider("meta-llama/llama-3.3-70b-instruct:free"),
+        chatModel: openRouterProvider.chat("meta-llama/llama-3.3-70b-instruct:free"),
         name: "openrouter",
       },
       fallbacks: [],
