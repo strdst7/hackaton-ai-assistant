@@ -32,12 +32,12 @@ export function createProvider(): ProviderResult {
   if (groqApiKey) {
     return {
       provider: {
-        chatModel: groqProvider.chat("llama-3.3-70b-versatile"),
+        chatModel: groqProvider.chat("openai/gpt-oss-120b"),
         name: "groq",
       },
       fallbacks: openRouterApiKey
         ? [{
-            chatModel: openRouterProvider.chat("meta-llama/llama-3.3-70b-instruct:free"),
+            chatModel: openRouterProvider.chat("openrouter/free"),
             name: "openrouter",
           }]
         : [],
@@ -48,7 +48,7 @@ export function createProvider(): ProviderResult {
   if (openRouterApiKey) {
     return {
       provider: {
-        chatModel: openRouterProvider.chat("meta-llama/llama-3.3-70b-instruct:free"),
+        chatModel: openRouterProvider.chat("openrouter/free"),
         name: "openrouter",
       },
       fallbacks: [],

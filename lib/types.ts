@@ -20,7 +20,7 @@ export interface RateLimitState {
 }
 
 export const DEFAULT_RATE_LIMITS = {
-  GROQ_TOKENS_PER_DAY: 100_000,
+  GROQ_TOKENS_PER_DAY: 200_000,
   WARNING_THRESHOLD: 0.8,
   BLOCKING_THRESHOLD: 0.95,
 } as const;
