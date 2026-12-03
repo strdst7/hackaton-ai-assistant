@@ -1,4 +1,4 @@
-import { streamText, createTextStreamResponse, convertToModelMessages } from "ai";
+import { streamText, convertToModelMessages } from "ai";
 import { createProvider, withFallback } from "@/lib/ai/providers";
 import { buildSystemPrompt } from "@/lib/ai/prompts";
 import { createRateLimiter } from "@/lib/rate-limiter";
@@ -10,14 +10,33 @@ import type { PromptIntent } from "@/lib/ai/intent-detector";
 export const maxDuration = 10;
 
 function messageText(message: unknown): string {
-  if (typeof (message as { content?: unknown })?.content === "string") {
-    return (message as { content: string }).content;
-  }
-  const parts = (message as { parts?: Array<{ type?: string; text?: string }> })?.parts ?? [];
-  return parts
+  if (message == null || typeof message !== "object") return "";
+  const msg = message as { content?: unknown; parts?: unknown };
+  // Legacy clients send a plain string content field
+  if (typeof msg.content === "string") return msg.content;
+  if (!Array.isArray(msg.parts)) return "";
+  return msg.parts
+    .filter((p): p is { type?: unknown; text?: unknown } => p != null && typeof p === "object")
     .filter((p) => p.type === "text" && typeof p.text === "string")
     .map((p) => p.text as string)
     .join(" ");
+}
+
+function isValidChatMessage(message: unknown): boolean {
+  if (message == null || typeof message !== "object") return false;
+  const msg = message as { content?: unknown; parts?: unknown };
+  // Legacy client format: a plain string content field
+  if (typeof msg.content === "string") return true;
+  return Array.isArray(msg.parts) && msg.parts.every((p) => p != null && typeof p === "object");
+}
+
+// Legacy content-only messages have no parts, which convertToModelMessages requires
+function normalizeMessage(message: any): any {
+  const msg = message as { content?: unknown; parts?: unknown } | null;
+  if (msg != null && typeof msg.content === "string" && !Array.isArray(msg.parts)) {
+    return { ...msg, parts: [{ type: "text", text: msg.content }] };
+  }
+  return message;
 }
 
 const rateLimiter = createRateLimiter();
@@ -33,7 +52,12 @@ export async function POST(req: Request) {
     const messages = body.messages;
     const selectedIdea: string | null = body.selectedIdea || null;
 
-    if (!messages || !Array.isArray(messages)) {
+    if (
+      !messages ||
+      !Array.isArray(messages) ||
+      messages.length === 0 ||
+      !messages.every(isValidChatMessage)
+    ) {
       return new Response(JSON.stringify({ error: "Invalid request: messages required" }), {
         status: 400,
         headers: { "Content-Type": "application/json" },
@@ -52,7 +76,7 @@ export async function POST(req: Request) {
     }
 
     const estimatedTokens = messages.reduce(
-      (sum: number, m: any) => sum + Math.ceil(messageText(m).length / 4),
+      (sum: number, m: unknown) => sum + Math.ceil(messageText(m).length / 4),
       0
     );
 
@@ -91,7 +115,9 @@ export async function POST(req: Request) {
       return streamText({
         model: provider.chatModel as any,
         system: buildSystemPrompt(systemPromptType, selectedIdea ?? undefined),
-        messages: await convertToModelMessages(messages) as ModelMessage[],
+        messages: (await convertToModelMessages(
+          messages.map(normalizeMessage)
+        )) as ModelMessage[],
         maxOutputTokens,
         temperature,
         onFinish: async ({ usage, finishReason }: any) => {
@@ -111,14 +137,13 @@ export async function POST(req: Request) {
       });
     });
 
-    const response = createTextStreamResponse({
-      stream: result.textStream as unknown as ReadableStream<string>,
+    // The client's useChat transport expects a UI message event stream,
+    // not a raw text stream
+    return result.toUIMessageStreamResponse({
       headers: {
         "X-Intent": intent,
       },
     });
-
-    return response;
   } catch (error) {
     const elapsed = Date.now() - startTime;
     const message = error instanceof Error ? error.message : "Internal server error";
